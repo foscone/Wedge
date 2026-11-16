@@ -26,8 +26,10 @@ PAGE_SIZES = {"A4": A4, "A3": A3}
 MARGIN = 1.2 * cm              # margini laterali del contenuto
 EDGE = 0.55 * cm              # distanza intestazione/piè dal bordo
 GUTTER = 0.4 * cm             # spazio tra le foto
-CAPTION_H = 0.15 * cm         # piccolo respiro sotto ogni riga di foto
-MAX_PHOTO_H = 7 * cm          # altezza massima di una foto (foto più piccole = più file)
+MIN_PHOTO_H = 4.5 * cm        # altezza minima di una foto (sotto: si passa a nuova pagina)
+MAX_PHOTO_H_PAGE = 14 * cm    # altezza massima di una foto
+MAX_PER_PAGE = 12             # foto massime per pagina
+MAX_ROWS = 5                  # righe massime per pagina
 CONE_FRAC = 0.08              # lunghezza cono = % del lato maggiore (più corto del frontend per leggibilità in stampa)
 PLAN_MAX_HEIGHT_FRAC = 0.55   # quota massima dell'area contenuto per la planimetria
 MAX_IMG_PX = 1800            # downscale delle immagini per tenere il PDF leggero
@@ -95,8 +97,6 @@ class _Builder:
 
         self.y = None
         self._started = False
-        self._row = []
-        self._target_h = MAX_PHOTO_H
 
     # -- intestazione / piè di pagina (compatti, riga solo sotto al testo) --
     def _draw_header_footer(self):
@@ -221,47 +221,100 @@ class _Builder:
         c.drawCentredString(cx, cy - font_size * 0.36, str(number))
         c.restoreState()
 
-    # -- foto in righe ad altezza uniforme, impaccate (poco bianco) --------
-    def setup_grid(self):
-        # altezza uniforme delle foto: così le verticali non lasciano bianco
-        # ai lati e ci stanno almeno due file di foto per pagina.
-        self._target_h = min(MAX_PHOTO_H, (self.content_h - 2 * CAPTION_H - GUTTER) / 2)
-        self._row = []
-        self._row_w = 0.0
-
-    def add_photo(self, img: Image.Image, number: int):
-        iw, ih = img.size
-        aspect = iw / ih if ih else 1.0
-        h = self._target_h
-        w = h * aspect
-        if w > self.content_w:  # foto molto panoramica: sta su tutta la riga
-            w = self.content_w
-            h = w / aspect
-        if self._row and self._row_w + GUTTER + w > self.content_w + 0.5:
-            self.flush_row()
-        self._row.append((img, w, h, number))
-        self._row_w += (GUTTER if self._row else 0) + w
-
-    def flush_row(self):
-        if not self._row:
+    # -- foto: layout "giustificato" che riempie la pagina -----------------
+    # Per ogni pagina si sceglie quante foto metterci e come dividerle in
+    # righe (mantenendo l'ordine) in modo da massimizzare l'area occupata:
+    # ogni riga riempie la larghezza, poi l'intero blocco viene scalato per
+    # stare nell'altezza disponibile e centrato.
+    @staticmethod
+    def _compositions(k: int, max_rows: int):
+        """Tutte le suddivisioni ordinate di k elementi in al più max_rows righe."""
+        if k == 0:
+            yield []
             return
-        row_h = max(h for _, _, h, _ in self._row)
-        need = row_h + CAPTION_H
-        if self.y is None or self.y - need < self.cur_bottom:
-            self.new_page()
-        top = self.y
-        x = self.content_x0
-        for img, w, h, number in self._row:
-            iy = top - h
-            self.c.drawImage(ImageReader(img), x, iy, w, h)
-            self.c.setStrokeGray(0.6)
-            self.c.setLineWidth(0.5)
-            self.c.rect(x, iy, w, h, fill=0, stroke=1)
-            self._badge(x + 11, top - 11, number)
-            x += w + GUTTER
-        self.y = top - need - GUTTER * 0.5
-        self._row = []
-        self._row_w = 0.0
+        if max_rows == 0:
+            return
+        for first in range(1, k + 1):
+            for rest in _Builder._compositions(k - first, max_rows - 1):
+                yield [first] + rest
+
+    def _best_layout(self, aspects: list[float], W: float, H: float):
+        """Ritorna (area, scala, righe) per le foto date nell'area W x H,
+        dove righe = lista di (indici, altezza_riga). None se non ci stanno."""
+        k = len(aspects)
+        best = None
+        for comp in self._compositions(k, MAX_ROWS):
+            rows, i = [], 0
+            for n in comp:
+                idx = list(range(i, i + n))
+                i += n
+                asum = sum(aspects[j] for j in idx)
+                rows.append((idx, (W - (n - 1) * GUTTER) / asum, asum))
+            total_h = sum(h for _, h, _ in rows) + (len(rows) - 1) * GUTTER
+            s = min(1.0, (H - (len(rows) - 1) * GUTTER) / (total_h - (len(rows) - 1) * GUTTER))
+            if s <= 0:
+                continue
+            hs = [h * s for _, h, _ in rows]
+            if min(hs) < MIN_PHOTO_H or max(hs) > MAX_PHOTO_H_PAGE:
+                continue
+            area = sum(h * h * a for h, (_, _, a) in zip(hs, rows))
+            # leggera preferenza per righe di altezza simile
+            area *= 1 - 0.15 * (max(hs) - min(hs)) / max(hs)
+            if best is None or area > best[0]:
+                best = (area, [(idx, h) for (idx, _, _), h in zip(rows, hs)])
+        return best
+
+    def layout_photos(self, photos: list[tuple]):
+        """photos: lista di (img, numero)."""
+        aspects = [(im.size[0] / im.size[1]) if im.size[1] else 1.0 for im, _ in photos]
+        pos = 0
+        while pos < len(photos):
+            W = self.content_w
+            if self.y is None or self.y - self.cur_bottom < MIN_PHOTO_H:
+                self.new_page()
+            H = self.y - self.cur_bottom
+            remaining = len(photos) - pos
+            # massimo numero di foto che stanno in questa pagina
+            kmax, layouts = 0, {}
+            for k in range(1, min(remaining, MAX_PER_PAGE) + 1):
+                lay = self._best_layout(aspects[pos:pos + k], W, H)
+                if lay is None:
+                    if kmax:
+                        break
+                    continue
+                kmax, layouts[k] = k, lay
+            if kmax == 0:
+                if self.y < self.cur_top:  # pagina già in parte occupata
+                    self.y = self.cur_bottom
+                    continue
+                kmax = 1  # ripiego: una foto per pagina
+                layouts[1] = (0, [([0], min(H, W / aspects[pos]))])
+            k = kmax
+            # bilancia le pagine: evita un'ultima pagina con una foto sola
+            if remaining > kmax:
+                pages = math.ceil(remaining / kmax)
+                k = math.ceil(remaining / pages)
+                while k not in layouts and k < kmax:
+                    k += 1
+            _, rows = layouts[k]
+            block_h = sum(h for _, h in rows) + (len(rows) - 1) * GUTTER
+            top = self.y if self.y < self.cur_top else self.y - (H - block_h) / 2
+            for idx, h in rows:
+                ws = [h * aspects[pos + j] for j in idx]
+                row_w = sum(ws) + (len(idx) - 1) * GUTTER
+                x = self.content_x0 + (W - row_w) / 2
+                for j, w in zip(idx, ws):
+                    img, number = photos[pos + j]
+                    iy = top - h
+                    self.c.drawImage(ImageReader(img), x, iy, w, h)
+                    self.c.setStrokeGray(0.6)
+                    self.c.setLineWidth(0.5)
+                    self.c.rect(x, iy, w, h, fill=0, stroke=1)
+                    self._badge(x + 11, top - 11, number)
+                    x += w + GUTTER
+                top -= h + GUTTER
+            pos += k
+            self.y = self.cur_bottom  # pagina piena
 
     def output(self) -> bytes:
         if self._started:
@@ -318,11 +371,11 @@ def build_pdf(
             b.c.drawString(b.content_x0, b.y - 12, label)
             b.y -= 0.9 * cm
 
-        b.setup_grid()
+        photos = []
         for m in medias:
             img = _load_image(m.get("embed_path")) if m.get("embed_path") else None
             if img is not None:
-                b.add_photo(img, m["_num"])
-        b.flush_row()
+                photos.append((img, m["_num"]))
+        b.layout_photos(photos)
 
     return b.output()

@@ -792,16 +792,20 @@ $("btnExportPdf").onclick = () => {
   const placed = state.media.filter(p => selectedForPdf.has(p.name) && p.status === "placed").length;
   $("pdfModalInfo").textContent =
     `${selectedForPdf.size} foto selezionate · ${placed} con cono ottico sulla planimetria.`;
-  $("pdfHeader").value = localStorage.getItem("wedge_pdf_header") || "";
-  $("pdfFooter").value = localStorage.getItem("wedge_pdf_footer") || "";
-  const savedSize = localStorage.getItem("wedge_pdf_size") || "A4";
+  // impostazioni salvate per questo progetto (sul server); ripiego sulle
+  // ultime usate in questo browser
+  const ps = state.pdf_settings || {};
+  const ls = k => localStorage.getItem(k);
+  $("pdfHeader").value = ps.header_text ?? ls("wedge_pdf_header") ?? "";
+  $("pdfFooter").value = ps.footer_text ?? ls("wedge_pdf_footer") ?? "";
+  const savedSize = ps.page_size || ls("wedge_pdf_size") || "A4";
   const sizeRadio = document.querySelector(`input[name="pdfSize"][value="${savedSize}"]`);
   if (sizeRadio) sizeRadio.checked = true;
-  const savedOrient = localStorage.getItem("wedge_pdf_orient") || "portrait";
+  const savedOrient = ps.orientation || ls("wedge_pdf_orient") || "portrait";
   const orientRadio = document.querySelector(`input[name="pdfOrient"][value="${savedOrient}"]`);
   if (orientRadio) orientRadio.checked = true;
-  $("pdfPlanFull").checked = localStorage.getItem("wedge_pdf_planfull") === "1";
-  $("pdfPlanNoChrome").checked = localStorage.getItem("wedge_pdf_nochrome") === "1";
+  $("pdfPlanFull").checked = ps.plan_full_page ?? (ls("wedge_pdf_planfull") === "1");
+  $("pdfPlanNoChrome").checked = ps.plan_no_chrome ?? (ls("wedge_pdf_nochrome") === "1");
   $("pdfModal").classList.remove("hidden");
 };
 $("pdfCancel").onclick = () => $("pdfModal").classList.add("hidden");
@@ -819,6 +823,7 @@ $("pdfGenerate").onclick = async () => {
   localStorage.setItem("wedge_pdf_orient", orientation);
   localStorage.setItem("wedge_pdf_planfull", plan_full_page ? "1" : "0");
   localStorage.setItem("wedge_pdf_nochrome", plan_no_chrome ? "1" : "0");
+  state.pdf_settings = { header_text, footer_text, page_size, orientation, plan_full_page, plan_no_chrome };
   // ordina i nomi selezionati come compaiono nella lista (per data/nome)
   const ordered = state.media
     .filter(p => selectedForPdf.has(p.name))

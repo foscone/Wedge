@@ -1,4 +1,5 @@
 import hashlib
+import json
 import mimetypes
 import os
 import re
@@ -151,6 +152,10 @@ def init_db():
                         except Exception:
                             pass
         c.executescript(SCHEMA)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(projects)")}
+        if "pdf_settings" not in cols:
+            # impostazioni dell'ultimo export PDF (intestazione, piè, formato...)
+            c.execute("ALTER TABLE projects ADD COLUMN pdf_settings TEXT")
         c.commit()
 
 
@@ -670,6 +675,7 @@ def project_state(slug: str, request: Request):
     new_unplaced = [r for r in rows if r["status"] == "unplaced" and not r["missing"]]
     return {
         "project": {"slug": project["slug"], "name": project["name"]},
+        "pdf_settings": _pdf_settings(project),
         "level": granted,
         "plans": plans,
         "media": rows,
@@ -747,6 +753,16 @@ def get_plan(slug: str, name: str, request: Request):
     return FileResponse(rendered_plan_path(project, name))
 
 
+def _pdf_settings(project) -> Optional[dict]:
+    raw = project["pdf_settings"] if "pdf_settings" in project.keys() else None
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
 @app.post("/api/projects/{slug}/export_pdf")
 def export_pdf(slug: str, request: Request, payload: dict = Body(...)):
     """Genera un PDF con la planimetria (e i coni ottici delle foto selezionate)
@@ -766,6 +782,22 @@ def export_pdf(slug: str, request: Request, payload: dict = Body(...)):
     footer_text = (payload.get("footer_text") or "")[:2000]
     plan_full_page = bool(payload.get("plan_full_page"))
     plan_no_chrome = bool(payload.get("plan_no_chrome"))
+
+    # ricorda le impostazioni dell'export per questo progetto
+    settings = {
+        "header_text": header_text,
+        "footer_text": footer_text,
+        "page_size": page_size,
+        "orientation": orientation,
+        "plan_full_page": plan_full_page,
+        "plan_no_chrome": plan_no_chrome,
+    }
+    with db() as c:
+        c.execute(
+            "UPDATE projects SET pdf_settings=? WHERE id=?",
+            (json.dumps(settings), project["id"]),
+        )
+        c.commit()
 
     with db() as c:
         rows = {
