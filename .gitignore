@@ -11,9 +11,33 @@ venv/
 docker-compose.override.yml
 !docker-compose.override.yml.example
 
-data/*.db
-data/*.db-journal
-data/thumbs/
+# Dati runtime: DB, thumbnail, cache planimetrie. MAI in git.
+data/
+
+# Foto, planimetrie ed export: dati dei clienti, MAI in git.
+# (eccezione: asset statici dell'interfaccia in app/static/)
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.png
+*.PNG
+*.heic
+*.HEIC
+*.tif
+*.tiff
+*.webp
+*.gif
+*.bmp
+*.pdf
+*.PDF
+*.dwg
+*.dxf
+*.mp4
+*.MP4
+*.mov
+*.MOV
+!app/static/**
 
 .DS_Store
 .idea/
