@@ -943,6 +943,9 @@ $("btnExportPdf").onclick = () => {
   if (orientRadio) orientRadio.checked = true;
   $("pdfPlanFull").checked = ps.plan_full_page ?? (ls("wedge_pdf_planfull") === "1");
   $("pdfPlanNoChrome").checked = ps.plan_no_chrome ?? (ls("wedge_pdf_nochrome") === "1");
+  const savedQ = ps.image_quality || ls("wedge_pdf_imgq") || "medium";
+  const qRadio = document.querySelector(`input[name="pdfImgQ"][value="${savedQ}"]`);
+  if (qRadio) qRadio.checked = true;
   pdfGroups = buildPdfGroups(true);
   renderPdfOrder();
   $("pdfModal").classList.remove("hidden");
@@ -1096,6 +1099,8 @@ $("pdfGenerate").onclick = async () => {
   const footer_text = $("pdfFooter").value;
   const plan_full_page = $("pdfPlanFull").checked;
   const plan_no_chrome = $("pdfPlanNoChrome").checked;
+  const image_quality = document.querySelector('input[name="pdfImgQ"]:checked')?.value || "medium";
+  localStorage.setItem("wedge_pdf_imgq", image_quality);
   localStorage.setItem("wedge_pdf_header", header_text);
   localStorage.setItem("wedge_pdf_footer", footer_text);
   localStorage.setItem("wedge_pdf_size", page_size);
@@ -1105,7 +1110,7 @@ $("pdfGenerate").onclick = async () => {
   // ordine scelto nel dialogo: gruppi (planimetrie) e foto dentro ogni gruppo
   const ordered = pdfOrderedNames();
   const photo_order = mergedPdfOrder();
-  state.pdf_settings = { header_text, footer_text, page_size, orientation, plan_full_page, plan_no_chrome, photo_order };
+  state.pdf_settings = { header_text, footer_text, page_size, orientation, plan_full_page, plan_no_chrome, image_quality, photo_order };
   const btn = $("pdfGenerate");
   btn.disabled = true;
   $("pdfCancel").disabled = true;
@@ -1114,7 +1119,7 @@ $("pdfGenerate").onclick = async () => {
     const r = await api("/export_pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ media_names: ordered, photo_order, page_size, orientation, header_text, footer_text, plan_full_page, plan_no_chrome }),
+      body: JSON.stringify({ media_names: ordered, photo_order, page_size, orientation, header_text, footer_text, plan_full_page, plan_no_chrome, image_quality }),
     });
     if (!r.ok) { alert("Errore durante la generazione del PDF."); return; }
     const blob = await r.blob();

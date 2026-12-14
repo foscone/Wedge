@@ -130,6 +130,15 @@
       </div>
     </div>
     <div class="pdf-field">
+      <label>Dimensione delle foto (per alleggerire il PDF)</label>
+      <div class="pdf-radios">
+        <label title="Lato massimo 1000 px, JPEG qualità 70"><input type="radio" name="pdfImgQ" value="low"> Bassa</label>
+        <label title="Lato massimo 1600 px, JPEG qualità 80"><input type="radio" name="pdfImgQ" value="medium" checked> Media</label>
+        <label title="Lato massimo 2400 px, JPEG qualità 85"><input type="radio" name="pdfImgQ" value="high"> Alta</label>
+        <label title="Risoluzione originale, JPEG qualità 92 (PDF molto pesante)"><input type="radio" name="pdfImgQ" value="original"> Originale</label>
+      </div>
+    </div>
+    <div class="pdf-field">
       <label for="pdfHeader">Intestazione (carta intestata, una riga per riga)</label>
       <textarea id="pdfHeader" rows="2" placeholder="Es. Studio Tecnico Rossi · Via …"></textarea>
     </div>

@@ -16,12 +16,26 @@ from pathlib import Path
 from typing import Optional
 
 from PIL import Image, ImageOps
+from reportlab import rl_config
 from reportlab.lib.pagesizes import A3, A4, landscape, portrait
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas as pdfcanvas
 
+# niente codifica ASCII85 degli stream binari: le immagini pesano ~25% in meno
+rl_config.useA85 = 0
+
 PAGE_SIZES = {"A4": A4, "A3": A3}
+
+# Qualità delle foto nel PDF: (lato massimo in pixel | None = originale,
+# qualità JPEG). Le foto vengono ricompresse in JPEG e incorporate così.
+IMAGE_QUALITY = {
+    "original": (None, 92),
+    "high": (2400, 85),
+    "medium": (1600, 80),
+    "low": (1000, 70),
+}
+DEFAULT_IMAGE_QUALITY = "medium"
 
 MARGIN = 1.2 * cm              # margini laterali del contenuto
 EDGE = 0.55 * cm              # distanza intestazione/piè dal bordo
@@ -43,14 +57,23 @@ HEAD_FONT = ("Helvetica", 9)
 LINE_H = 12
 
 
-def _load_image(path: Path, downscale: bool = True) -> Optional[Image.Image]:
+def _load_image(path: Path, quality: str = DEFAULT_IMAGE_QUALITY) -> Optional[ImageReader]:
+    """Carica una foto, la ridimensiona secondo `quality` e la ricomprime in
+    JPEG: l'ImageReader risultante viene incorporato nel PDF così com'è
+    (DCT), senza la ricodifica lossless che renderebbe il PDF enorme."""
+    max_px, jpeg_q = IMAGE_QUALITY.get(quality, IMAGE_QUALITY[DEFAULT_IMAGE_QUALITY])
     try:
         im = Image.open(path)
+        if max_px:
+            im.draft("RGB", (max_px, max_px))  # decodifica JPEG già ridotta (veloce)
         im = ImageOps.exif_transpose(im)
         im = im.convert("RGB")
-        if downscale and max(im.size) > MAX_IMG_PX:
-            im.thumbnail((MAX_IMG_PX, MAX_IMG_PX))
-        return im
+        if max_px and max(im.size) > max_px:
+            im.thumbnail((max_px, max_px), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=jpeg_q, optimize=True)
+        buf.seek(0)
+        return ImageReader(buf)
     except Exception:
         return None
 
@@ -265,8 +288,11 @@ class _Builder:
         return best
 
     def layout_photos(self, photos: list[tuple]):
-        """photos: lista di (img, numero)."""
-        aspects = [(im.size[0] / im.size[1]) if im.size[1] else 1.0 for im, _ in photos]
+        """photos: lista di (ImageReader, numero)."""
+        aspects = []
+        for im, _ in photos:
+            w, h = im.getSize()
+            aspects.append((w / h) if h else 1.0)
         pos = 0
         while pos < len(photos):
             W = self.content_w
@@ -306,7 +332,7 @@ class _Builder:
                 for j, w in zip(idx, ws):
                     img, number = photos[pos + j]
                     iy = top - h
-                    self.c.drawImage(ImageReader(img), x, iy, w, h)
+                    self.c.drawImage(img, x, iy, w, h)
                     self.c.setStrokeGray(0.6)
                     self.c.setLineWidth(0.5)
                     self.c.rect(x, iy, w, h, fill=0, stroke=1)
@@ -332,6 +358,7 @@ def build_pdf(
     footer_text: str = "",
     plan_full_page: bool = False,
     plan_no_chrome: bool = False,
+    image_quality: str = DEFAULT_IMAGE_QUALITY,
 ) -> bytes:
     """`groups`: lista ordinata di dict con:
         - "plan_path": Path | None  (immagine della planimetria, se presente)
@@ -342,6 +369,7 @@ def build_pdf(
     `plan_full_page`: la planimetria occupa l'intera pagina (le foto vanno
         nelle pagine successive).
     `plan_no_chrome`: niente intestazione/piè nelle pagine con la planimetria.
+    `image_quality`: chiave di IMAGE_QUALITY (ridimensionamento + JPEG delle foto).
     """
     pg = PAGE_SIZES.get(page_size, A4)
     pg = landscape(pg) if orientation == "landscape" else portrait(pg)
@@ -373,7 +401,7 @@ def build_pdf(
 
         photos = []
         for m in medias:
-            img = _load_image(m.get("embed_path")) if m.get("embed_path") else None
+            img = _load_image(m.get("embed_path"), image_quality) if m.get("embed_path") else None
             if img is not None:
                 photos.append((img, m["_num"]))
         b.layout_photos(photos)
