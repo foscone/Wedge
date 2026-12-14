@@ -217,6 +217,26 @@ def list_dir(p: Path, exts: set[str]) -> list[str]:
     return out
 
 
+def list_dir_recursive(p: Path, exts: set[str]) -> list[str]:
+    """Come list_dir ma scende nelle sottocartelle: restituisce percorsi
+    relativi in formato posix (es. "piano1/IMG_001.jpg"). Ignora le cartelle
+    nascoste e quelle di servizio (es. @eaDir dei NAS Synology)."""
+    if not p.exists():
+        return []
+    out = []
+    for root, dirs, files in os.walk(p):
+        dirs[:] = sorted(
+            d for d in dirs if not d.startswith(".") and not d.startswith("@")
+        )
+        rel_root = Path(root).relative_to(p)
+        for f in sorted(files):
+            if f.startswith("."):
+                continue
+            if Path(f).suffix.lower() in exts:
+                out.append((rel_root / f).as_posix())
+    return out
+
+
 def safe_path(base: Path, name: str) -> Path:
     p = (base / name).resolve()
     base_r = base.resolve()
@@ -267,7 +287,7 @@ def ensure_thumb(project: sqlite3.Row, name: str) -> Optional[Path]:
 
 def sync_media(project: sqlite3.Row) -> set[str]:
     photos_dir = Path(project["photos_path"])
-    files = set(list_dir(photos_dir, MEDIA_EXT))
+    files = set(list_dir_recursive(photos_dir, MEDIA_EXT))
     with db() as c:
         existing = {
             r["name"]: r
@@ -685,14 +705,14 @@ def project_state(slug: str, request: Request):
     }
 
 
-@app.get("/api/projects/{slug}/media/{name}")
+@app.get("/api/projects/{slug}/media/{name:path}")
 def get_media_file(slug: str, name: str, request: Request):
     project = project_for_request(slug, "view", request)
     p = safe_path(Path(project["photos_path"]), name)
     return serve_file_range(p, request)
 
 
-@app.get("/api/projects/{slug}/thumb/{name}")
+@app.get("/api/projects/{slug}/thumb/{name:path}")
 def get_thumb(slug: str, name: str, request: Request):
     project = project_for_request(slug, "view", request)
     src = safe_path(Path(project["photos_path"]), name)

@@ -32,9 +32,72 @@ let timeline = [];
 let pinningNote = false;
 let pendingSharedMedia = new URLSearchParams(location.search).get('media') || null;
 let selectedForPdf = new Set();
+let currentFolder = "";   // cartella corrente nella lista media ("" = radice photos/)
+let folderFlat = false;   // mostra anche i media delle sottocartelle
+
+// ----------------------- cartelle -----------------------
+function mediaDir(name) {
+  const i = name.lastIndexOf("/");
+  return i < 0 ? "" : name.slice(0, i);
+}
+function baseName(name) {
+  const i = name.lastIndexOf("/");
+  return i < 0 ? name : name.slice(i + 1);
+}
+function inFolderTree(name, folder) {
+  return !folder || name.startsWith(folder + "/");
+}
+function isInCurrentView(name) {
+  return folderFlat ? inFolderTree(name, currentFolder) : mediaDir(name) === currentFolder;
+}
+function hasSubfolders() {
+  return state.media.some(p => p.name.includes("/"));
+}
+// sottocartelle dirette di `folder`, ricavate dai percorsi dei media
+function childFolders(folder) {
+  const set = new Set();
+  for (const p of state.media) {
+    if (!inFolderTree(p.name, folder)) continue;
+    const rest = folder ? p.name.slice(folder.length + 1) : p.name;
+    const i = rest.indexOf("/");
+    if (i > 0) set.add(rest.slice(0, i));
+  }
+  return [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+function setFolder(folder) {
+  currentFolder = folder;
+  renderMediaList();
+}
+function renderFolderBar() {
+  const bar = $("folderBar");
+  if (!hasSubfolders()) { bar.classList.add("hidden"); currentFolder = ""; return; }
+  bar.classList.remove("hidden");
+  const crumbs = $("folderCrumbs");
+  crumbs.innerHTML = "";
+  const parts = currentFolder ? currentFolder.split("/") : [];
+  const mk = (label, path, isCurrent) => {
+    const s = document.createElement("span");
+    s.className = "crumb" + (isCurrent ? " current" : "");
+    s.textContent = label;
+    if (!isCurrent) s.onclick = () => setFolder(path);
+    crumbs.appendChild(s);
+  };
+  mk("📁 Foto", "", parts.length === 0);
+  parts.forEach((part, i) => {
+    const sep = document.createElement("span");
+    sep.className = "sep";
+    sep.textContent = "›";
+    crumbs.appendChild(sep);
+    mk(part, parts.slice(0, i + 1).join("/"), i === parts.length - 1);
+  });
+  $("folderFlat").checked = folderFlat;
+}
 
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
+
+// codifica un percorso relativo (con "/") per l'URL, segmento per segmento
+function encPath(name) { return name.split("/").map(encodeURIComponent).join("/"); }
 
 function canEdit() { return state.level === "edit"; }
 
@@ -132,9 +195,39 @@ function renderMediaList() {
   for (const p of state.media) counts[p.status]++;
   $("counts").textContent = `Da posizionare: ${counts.unplaced} · Posizionati: ${counts.placed} · Saltati: ${counts.skipped}`;
 
-  const filtered = state.media
+  // se la cartella corrente non esiste più (file spostati), torna alla radice
+  if (currentFolder && !state.media.some(p => inFolderTree(p.name, currentFolder))) currentFolder = "";
+  renderFolderBar();
+
+  const matching = state.media
     .filter(p => filter === "all" || p.status === filter)
-    .filter(p => mode !== "view" || photoMatchesTagFilter(p))
+    .filter(p => mode !== "view" || photoMatchesTagFilter(p));
+
+  // sottocartelle (navigazione): mostrate sempre, con il conteggio dei media
+  // che corrispondono al filtro attuale
+  if (currentFolder) {
+    const up = document.createElement("div");
+    up.className = "folder-item";
+    up.innerHTML = `<span class="folder-icon">↩</span><span class="name">..</span>`;
+    up.title = "Cartella superiore";
+    up.onclick = () => setFolder(mediaDir(currentFolder));
+    list.appendChild(up);
+  }
+  for (const sub of childFolders(currentFolder)) {
+    const path = currentFolder ? currentFolder + "/" + sub : sub;
+    const total = state.media.filter(p => inFolderTree(p.name, path)).length;
+    const n = matching.filter(p => inFolderTree(p.name, path)).length;
+    const div = document.createElement("div");
+    div.className = "folder-item";
+    div.innerHTML = `<span class="folder-icon">📁</span><span class="name"></span><span class="folder-count">${n}/${total}</span>`;
+    div.querySelector(".name").textContent = sub;
+    div.title = `${n} media corrispondenti al filtro su ${total}`;
+    div.onclick = () => setFolder(path);
+    list.appendChild(div);
+  }
+
+  const filtered = matching
+    .filter(p => isInCurrentView(p.name))
     .slice()
     .sort((a, b) => (a.taken_at || "").localeCompare(b.taken_at || "") || a.name.localeCompare(b.name));
   for (const p of filtered) {
@@ -145,10 +238,10 @@ function renderMediaList() {
     div.innerHTML = `
       <input type="checkbox" class="pdf-check" ${checked} title="Includi nel PDF">
       <div class="thumb-wrap">
-        <img src="${API_BASE}/thumb/${encodeURIComponent(p.name)}" alt="">
+        <img src="${API_BASE}/thumb/${encPath(p.name)}" alt="">
         ${badge}
       </div>
-      <span class="name">${p.name}${p.taken_at ? `<br><span style="color:#888;font-size:10px">${new Date(p.taken_at).toLocaleString()}</span>` : ''}</span>
+      <span class="name" title="${p.name}">${folderFlat ? (currentFolder ? p.name.slice(currentFolder.length + 1) : p.name) : baseName(p.name)}${p.taken_at ? `<br><span style="color:#888;font-size:10px">${new Date(p.taken_at).toLocaleString()}</span>` : ''}</span>
       <span class="dot ${p.status}" title="${p.status}"></span>
     `;
     const cb = div.querySelector(".pdf-check");
@@ -175,12 +268,30 @@ function updatePdfCount() {
 function currentFilteredMedia() {
   return state.media
     .filter(p => filter === "all" || p.status === filter)
-    .filter(p => mode !== "view" || photoMatchesTagFilter(p));
+    .filter(p => mode !== "view" || photoMatchesTagFilter(p))
+    .filter(p => isInCurrentView(p.name));
+}
+
+// prossimo media da posizionare dopo `prevName`: prima nella stessa
+// cartella (in ordine di data), poi in tutto il progetto
+function nextUnplaced(prevName) {
+  const byDate = (a, b) => (a.taken_at || "").localeCompare(b.taken_at || "") || a.name.localeCompare(b.name);
+  const dir = mediaDir(prevName || "");
+  const prev = state.media.find(p => p.name === prevName);
+  const after = p => !prev || byDate(p, prev) > 0;
+  const cand = state.media.filter(p => p.status === "unplaced" && !p.missing && p.name !== prevName).sort(byDate);
+  return cand.find(p => mediaDir(p.name) === dir && after(p))
+      || cand.find(p => mediaDir(p.name) === dir)
+      || cand.find(after)
+      || cand[0]
+      || null;
 }
 
 function selectMedia(name) {
   selectedMedia = name;
   const p = state.media.find(x => x.name === name);
+  // se il media è in un'altra cartella, la lista si sposta lì
+  if (p && !isInCurrentView(name)) currentFolder = mediaDir(name);
   $("previewName").textContent = name;
   $("btnShare").disabled = !p;
   renderPreviewMedia(p);
@@ -209,14 +320,14 @@ function renderPreviewMedia(p) {
     const v = document.createElement("video");
     v.controls = true;
     v.preload = "metadata";
-    v.src = API_BASE + "/media/" + encodeURIComponent(p.name);
+    v.src = API_BASE + "/media/" + encPath(p.name);
     v.style.width = "100%";
     v.style.background = "#111";
     wrap.appendChild(v);
   } else {
     const img = document.createElement("img");
     img.id = "previewImg";
-    img.src = API_BASE + "/media/" + encodeURIComponent(p.name);
+    img.src = API_BASE + "/media/" + encPath(p.name);
     img.onload = () => renderNotePins(p);
     wrap.appendChild(img);
   }
@@ -510,9 +621,9 @@ canvas.addEventListener("mouseup", async (e) => {
     }),
   });
   placing = null;
-  const idx = state.media.findIndex(p => p.name === selectedMedia);
+  const prev = selectedMedia;
   await loadState();
-  const next = state.media.find((p, i) => i > idx && p.status === 'unplaced');
+  const next = nextUnplaced(prev);
   if (next) selectMedia(next.name);
 });
 
@@ -522,13 +633,14 @@ $("fov").addEventListener("input", (e) => {
   draw();
 });
 $("filter").addEventListener("change", (e) => { filter = e.target.value; renderMediaList(); });
+$("folderFlat").addEventListener("change", (e) => { folderFlat = e.target.checked; renderMediaList(); });
 
 async function skipSelected() {
   if (!selectedMedia || !canEdit() || mode !== "place") return;
   await api("/skip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: selectedMedia }) });
-  const idx = state.media.findIndex(p => p.name === selectedMedia);
+  const prev = selectedMedia;
   await loadState();
-  const next = state.media.find((p, i) => i > idx && p.status === 'unplaced');
+  const next = nextUnplaced(prev);
   if (next) selectMedia(next.name);
 }
 $("btnSkip").onclick = skipSelected;

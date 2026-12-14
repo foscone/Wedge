@@ -160,3 +160,17 @@ body.page { min-height: 100vh; }
 .admin-card-edit { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #3a3a44; padding-top: 12px; }
 .admin-card-edit label { display: flex; flex-direction: column; font-size: 11px; color: #aaa; gap: 3px; }
 .admin-card-edit input { background: #1e1e22; color: #eee; border: 1px solid #444; padding: 6px; font-size: 13px; }
+
+/* navigazione cartelle foto */
+.folder-bar { padding: 4px 0 6px; border-bottom: 1px solid #333; margin-bottom: 4px; }
+.folder-crumbs { font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 4px; }
+.folder-crumbs .crumb { color: #6cf; cursor: pointer; }
+.folder-crumbs .crumb:hover { text-decoration: underline; }
+.folder-crumbs .crumb.current { color: #ddd; cursor: default; text-decoration: none; font-weight: 600; }
+.folder-crumbs .sep { color: #666; }
+.folder-flat { font-size: 11px; color: #aaa; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.folder-item { display: flex; align-items: center; gap: 6px; padding: 6px 4px; cursor: pointer; border-radius: 4px; font-size: 12px; }
+.folder-item:hover { background: #2f2f37; }
+.folder-item .folder-icon { width: 40px; text-align: center; font-size: 22px; flex-shrink: 0; }
+.folder-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-item .folder-count { color: #888; font-size: 11px; }
