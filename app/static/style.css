@@ -43,6 +43,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .pdf-select-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pdf-select-bar label { margin-bottom: 0; }
 .pdf-select-actions { display: flex; gap: 2px; }
+.bulk-actions button { width: 100%; }
+body.view-only .bulk-actions { display: none; }
 .pdf-field { margin-bottom: 12px; }
 .pdf-field label { display: block; font-size: 12px; color: #aaa; margin-bottom: 4px; }
 .pdf-field textarea { width: 100%; box-sizing: border-box; background: #1f1f25; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 6px; font: inherit; resize: vertical; }

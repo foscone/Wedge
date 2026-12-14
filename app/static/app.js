@@ -263,6 +263,12 @@ function updatePdfCount() {
   if (btn) btn.textContent = `Esporta PDF (${n})`;
   const sel = $("pdfSelCount");
   if (sel) sel.textContent = n;
+  const bulk = $("btnBulkReset");
+  if (bulk) {
+    const k = selectedResettable().length;
+    bulk.textContent = `Rimuovi posizionamento (${k})`;
+    bulk.disabled = !canEdit() || k === 0;
+  }
 }
 
 function currentFilteredMedia() {
@@ -890,6 +896,25 @@ $("closeTagsModal").onclick = () => $("tagsModal").classList.add("hidden");
 $("btnSelectAll").onclick = () => {
   for (const p of currentFilteredMedia()) selectedForPdf.add(p.name);
   renderMediaList();
+};
+// foto selezionate che hanno un posizionamento (o sono saltate) da rimuovere
+function selectedResettable() {
+  return state.media.filter(p => selectedForPdf.has(p.name) && p.status !== "unplaced");
+}
+$("btnBulkReset").onclick = async () => {
+  if (!canEdit()) return;
+  const names = selectedResettable().map(p => p.name);
+  if (!names.length) return;
+  if (!confirm(`Rimuovere il posizionamento di ${names.length} foto? Torneranno "da posizionare" (tag e note restano).`)) return;
+  const r = await api("/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ names }),
+  });
+  if (!r.ok) { alert("Errore durante la rimozione del posizionamento."); return; }
+  await loadState();
+  $("status").textContent = `Posizionamento rimosso da ${names.length} foto.`;
+  if (selectedMedia) selectMedia(selectedMedia);
 };
 $("btnSelectNone").onclick = () => {
   selectedForPdf.clear();

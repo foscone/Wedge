@@ -938,17 +938,24 @@ def skip(slug: str, request: Request, payload: dict = Body(...)):
 
 @app.post("/api/projects/{slug}/reset")
 def reset(slug: str, request: Request, payload: dict = Body(...)):
+    """Riporta a 'da posizionare' una foto ({"name": ...}) o più foto
+    insieme ({"names": [...]})."""
     project = project_for_request(slug, "edit", request)
-    name = payload.get("name")
+    names = payload.get("names")
+    if names is None:
+        names = [payload.get("name")]
+    if not isinstance(names, list):
+        raise HTTPException(400, "names must be a list")
+    names = [n for n in names if isinstance(n, str) and n]
     with db() as c:
-        c.execute(
+        c.executemany(
             """UPDATE media SET status='unplaced', plan=NULL, x=NULL, y=NULL, angle=NULL,
                note=NULL, updated_at=datetime('now')
                WHERE project_id=? AND name=?""",
-            (project["id"], name),
+            [(project["id"], n) for n in names],
         )
         c.commit()
-    return {"ok": True}
+    return {"ok": True, "count": len(names)}
 
 
 # ----------------------- tags -----------------------
