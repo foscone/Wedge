@@ -51,6 +51,24 @@ body.view-only .bulk-actions { display: none; }
 .pdf-radios { display: flex; gap: 16px; }
 .pdf-radios label { display: flex; align-items: center; gap: 6px; color: #eee; font-size: 13px; cursor: pointer; }
 .pdf-check-line { display: flex; align-items: flex-start; gap: 8px; color: #eee; font-size: 13px; cursor: pointer; margin-bottom: 8px; }
+.pdf-order-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.pdf-order-head label { margin-bottom: 0; }
+.pdf-order-head button { font-size: 11px; padding: 2px 8px; }
+.pdf-order-group { border: 1px solid #444; border-radius: 4px; padding: 6px; margin-bottom: 8px; }
+.pdf-order-gtitle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #ddd; margin-bottom: 6px; }
+.pdf-order-gtitle .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-order-gtitle button { font-size: 11px; padding: 0 6px; }
+.pdf-order-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.pdf-order-item { position: relative; width: 72px; cursor: grab; user-select: none; }
+.pdf-order-item img { width: 72px; height: 54px; object-fit: cover; border-radius: 3px; border: 1px solid #555; display: block; pointer-events: none; }
+.pdf-order-item .num { position: absolute; top: 2px; left: 2px; background: #296bff; color: #fff; font-size: 10px; font-weight: bold; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 8px; border: 1px solid #fff; padding: 0 2px; }
+.pdf-order-row { display: flex; align-items: center; gap: 1px; margin-top: 2px; }
+.pdf-order-row .fname { flex: 1; min-width: 0; font-size: 9px; color: #999; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.pdf-order-row .mv { font-size: 8px; padding: 0 3px; line-height: 14px; }
+.pdf-order-row .mv:disabled { visibility: hidden; }
+.pdf-order-item.dragging { opacity: 0.35; }
+.pdf-order-item.drop-before img { box-shadow: -3px 0 0 #6cf; }
+.pdf-order-item.drop-after img { box-shadow: 3px 0 0 #6cf; }
 .pdf-check-line input { margin-top: 2px; flex-shrink: 0; accent-color: #6cf; }
 .spinner-overlay { position: absolute; inset: 0; background: rgba(42,42,50,0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border-radius: 8px; z-index: 10; }
 .spinner-overlay.hidden { display: none; }

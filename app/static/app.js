@@ -943,7 +943,149 @@ $("btnExportPdf").onclick = () => {
   if (orientRadio) orientRadio.checked = true;
   $("pdfPlanFull").checked = ps.plan_full_page ?? (ls("wedge_pdf_planfull") === "1");
   $("pdfPlanNoChrome").checked = ps.plan_no_chrome ?? (ls("wedge_pdf_nochrome") === "1");
+  pdfGroups = buildPdfGroups(true);
+  renderPdfOrder();
   $("pdfModal").classList.remove("hidden");
+};
+
+// ---- ordine/numerazione delle foto nel PDF ----
+// Le foto sono raggruppate per planimetria esattamente come nel backend
+// (ogni gruppo ha la sua numerazione da 1); l'utente può riordinare le foto
+// dentro ogni gruppo (trascinandole o con le frecce) e l'ordine dei gruppi.
+// L'ordine viene ricordato per progetto in pdf_settings.photo_order.
+let pdfGroups = [];   // [{ key: nome planimetria | null, names: [...] }]
+let pdfDrag = null;   // { gi, i } elemento trascinato
+
+const mediaByDate = (a, b) =>
+  (a.taken_at || "").localeCompare(b.taken_at || "") || a.name.localeCompare(b.name);
+function pdfGroupKey(p) { return (p.status === "placed" && p.plan) ? p.plan : null; }
+
+function buildPdfGroups(useSaved) {
+  const saved = useSaved ? ((state.pdf_settings || {}).photo_order || []) : [];
+  const rank = new Map(saved.map((n, i) => [n, i]));
+  const BIG = Number.MAX_SAFE_INTEGER;
+  // prima le foto con un ordine salvato, poi le nuove per data
+  const sel = state.media.filter(p => selectedForPdf.has(p.name)).sort(mediaByDate);
+  sel.sort((a, b) => (rank.get(a.name) ?? BIG) - (rank.get(b.name) ?? BIG));
+  const groups = [];
+  const byKey = new Map();
+  for (const p of sel) {
+    const k = pdfGroupKey(p);
+    if (!byKey.has(k)) { const g = { key: k, names: [] }; byKey.set(k, g); groups.push(g); }
+    byKey.get(k).names.push(p.name);
+  }
+  return groups;
+}
+function pdfOrderedNames() { return pdfGroups.flatMap(g => g.names); }
+// ordine da ricordare: quello attuale, seguito dalle foto non selezionate ora
+// ma ordinate in precedenza (così esportare un sottoinsieme non lo perde)
+function mergedPdfOrder() {
+  const cur = pdfOrderedNames();
+  const inCur = new Set(cur);
+  const old = ((state.pdf_settings || {}).photo_order || []).filter(n => !inCur.has(n));
+  return cur.concat(old);
+}
+function storePdfOrder() {
+  state.pdf_settings = { ...(state.pdf_settings || {}), photo_order: mergedPdfOrder() };
+}
+function movePdfItem(g, from, to) {
+  if (to < 0 || to > g.names.length || from === to) return;
+  const [n] = g.names.splice(from, 1);
+  if (from < to) to--;
+  g.names.splice(to, 0, n);
+  storePdfOrder();
+  renderPdfOrder();
+}
+
+function renderPdfOrder() {
+  const box = $("pdfOrder");
+  box.innerHTML = "";
+  pdfGroups.forEach((g, gi) => {
+    const gdiv = document.createElement("div");
+    gdiv.className = "pdf-order-group";
+    const title = document.createElement("div");
+    title.className = "pdf-order-gtitle";
+    title.innerHTML = `<span class="gname"></span>`;
+    title.querySelector(".gname").textContent =
+      (g.key ? `Planimetria: ${g.key}` : "Foto senza planimetria") + ` (${g.names.length})`;
+    if (pdfGroups.length > 1) {
+      for (const [d, lbl, tip] of [[-1, "▲", "Sposta il gruppo prima"], [1, "▼", "Sposta il gruppo dopo"]]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = lbl; b.title = tip;
+        const t = gi + d;
+        b.disabled = t < 0 || t >= pdfGroups.length;
+        b.onclick = () => {
+          [pdfGroups[gi], pdfGroups[t]] = [pdfGroups[t], pdfGroups[gi]];
+          storePdfOrder();
+          renderPdfOrder();
+        };
+        title.appendChild(b);
+      }
+    }
+    gdiv.appendChild(title);
+
+    const items = document.createElement("div");
+    items.className = "pdf-order-items";
+    g.names.forEach((name, i) => {
+      const it = document.createElement("div");
+      it.className = "pdf-order-item";
+      it.draggable = true;
+      it.title = name;
+      it.innerHTML = `
+        <img src="${API_BASE}/thumb/${encPath(name)}" alt="">
+        <span class="num">${i + 1}</span>
+        <div class="pdf-order-row">
+          <button type="button" class="mv" data-d="-1" title="Sposta prima">◀</button>
+          <span class="fname"></span>
+          <button type="button" class="mv" data-d="1" title="Sposta dopo">▶</button>
+        </div>`;
+      it.querySelector(".fname").textContent = baseName(name);
+      it.querySelectorAll(".mv").forEach(b => {
+        const d = +b.dataset.d;
+        b.disabled = (i + d) < 0 || (i + d) >= g.names.length;
+        b.onclick = () => movePdfItem(g, i, d > 0 ? i + 2 : i - 1);
+      });
+      const side = e => {
+        const r = it.getBoundingClientRect();
+        return e.clientX > r.left + r.width / 2 ? "after" : "before";
+      };
+      it.ondragstart = e => {
+        pdfDrag = { gi, i };
+        it.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", name);
+      };
+      it.ondragend = () => {
+        pdfDrag = null;
+        box.querySelectorAll(".pdf-order-item").forEach(x => x.classList.remove("dragging", "drop-before", "drop-after"));
+      };
+      it.ondragover = e => {
+        if (!pdfDrag || pdfDrag.gi !== gi) return;  // solo dentro lo stesso gruppo
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        const s = side(e);
+        it.classList.toggle("drop-before", s === "before");
+        it.classList.toggle("drop-after", s === "after");
+      };
+      it.ondragleave = () => it.classList.remove("drop-before", "drop-after");
+      it.ondrop = e => {
+        if (!pdfDrag || pdfDrag.gi !== gi) return;
+        e.preventDefault();
+        const from = pdfDrag.i;
+        pdfDrag = null;
+        movePdfItem(g, from, side(e) === "after" ? i + 1 : i);
+      };
+      items.appendChild(it);
+    });
+    gdiv.appendChild(items);
+    box.appendChild(gdiv);
+  });
+}
+
+$("pdfOrderReset").onclick = () => {
+  pdfGroups = buildPdfGroups(false);
+  storePdfOrder();
+  renderPdfOrder();
 };
 $("pdfCancel").onclick = () => $("pdfModal").classList.add("hidden");
 
@@ -960,13 +1102,10 @@ $("pdfGenerate").onclick = async () => {
   localStorage.setItem("wedge_pdf_orient", orientation);
   localStorage.setItem("wedge_pdf_planfull", plan_full_page ? "1" : "0");
   localStorage.setItem("wedge_pdf_nochrome", plan_no_chrome ? "1" : "0");
-  state.pdf_settings = { header_text, footer_text, page_size, orientation, plan_full_page, plan_no_chrome };
-  // ordina i nomi selezionati come compaiono nella lista (per data/nome)
-  const ordered = state.media
-    .filter(p => selectedForPdf.has(p.name))
-    .slice()
-    .sort((a, b) => (a.taken_at || "").localeCompare(b.taken_at || "") || a.name.localeCompare(b.name))
-    .map(p => p.name);
+  // ordine scelto nel dialogo: gruppi (planimetrie) e foto dentro ogni gruppo
+  const ordered = pdfOrderedNames();
+  const photo_order = mergedPdfOrder();
+  state.pdf_settings = { header_text, footer_text, page_size, orientation, plan_full_page, plan_no_chrome, photo_order };
   const btn = $("pdfGenerate");
   btn.disabled = true;
   $("pdfCancel").disabled = true;
@@ -975,7 +1114,7 @@ $("pdfGenerate").onclick = async () => {
     const r = await api("/export_pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ media_names: ordered, page_size, orientation, header_text, footer_text, plan_full_page, plan_no_chrome }),
+      body: JSON.stringify({ media_names: ordered, photo_order, page_size, orientation, header_text, footer_text, plan_full_page, plan_no_chrome }),
     });
     if (!r.ok) { alert("Errore durante la generazione del PDF."); return; }
     const blob = await r.blob();

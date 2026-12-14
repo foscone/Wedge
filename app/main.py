@@ -802,6 +802,8 @@ def export_pdf(slug: str, request: Request, payload: dict = Body(...)):
     footer_text = (payload.get("footer_text") or "")[:2000]
     plan_full_page = bool(payload.get("plan_full_page"))
     plan_no_chrome = bool(payload.get("plan_no_chrome"))
+    # ordine personalizzato delle foto (numerazione nel PDF), ricordato per progetto
+    photo_order = [n for n in (payload.get("photo_order") or names) if isinstance(n, str)][:20000]
 
     # ricorda le impostazioni dell'export per questo progetto
     settings = {
@@ -811,6 +813,7 @@ def export_pdf(slug: str, request: Request, payload: dict = Body(...)):
         "orientation": orientation,
         "plan_full_page": plan_full_page,
         "plan_no_chrome": plan_no_chrome,
+        "photo_order": photo_order,
     }
     with db() as c:
         c.execute(

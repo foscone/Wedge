@@ -108,7 +108,7 @@
   </aside>
 
 <div id="pdfModal" class="modal hidden">
-  <div class="modal-box" style="min-width:420px;max-width:560px;position:relative">
+  <div class="modal-box" style="min-width:420px;max-width:760px;max-height:92vh;overflow:auto;position:relative">
     <div id="pdfSpinner" class="spinner-overlay hidden">
       <div class="spinner"></div>
       <div class="spinner-label">Generazione PDF in corso…</div>
@@ -140,6 +140,13 @@
     <div class="pdf-field">
       <label class="pdf-check-line"><input type="checkbox" id="pdfPlanFull"> Planimetria a pagina intera (le foto vanno nelle pagine successive)</label>
       <label class="pdf-check-line"><input type="checkbox" id="pdfPlanNoChrome"> Niente intestazione/piè nelle pagine con la planimetria</label>
+    </div>
+    <div class="pdf-field">
+      <div class="pdf-order-head">
+        <label>Ordine e numerazione delle foto (trascina per riordinare)</label>
+        <button id="pdfOrderReset" type="button" title="Ripristina l'ordine per data di scatto">Ordina per data</button>
+      </div>
+      <div id="pdfOrder"></div>
     </div>
     <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
       <button id="pdfCancel">Annulla</button>
