@@ -244,11 +244,12 @@ class _Builder:
         c.drawCentredString(cx, cy - font_size * 0.36, str(number))
         c.restoreState()
 
-    # -- foto: layout "giustificato" che riempie la pagina -----------------
+    # -- foto: layout a righe di altezza uniforme -------------------------
     # Per ogni pagina si sceglie quante foto metterci e come dividerle in
-    # righe (mantenendo l'ordine) in modo da massimizzare l'area occupata:
-    # ogni riga riempie la larghezza, poi l'intero blocco viene scalato per
-    # stare nell'altezza disponibile e centrato.
+    # righe (mantenendo l'ordine). Tutte le foto della pagina hanno la
+    # stessa altezza, così risultano omogenee: l'altezza è la massima che
+    # fa stare ogni riga nella larghezza e il blocco nell'altezza
+    # disponibile; le righe più corte vengono centrate.
     @staticmethod
     def _compositions(k: int, max_rows: int):
         """Tutte le suddivisioni ordinate di k elementi in al più max_rows righe."""
@@ -262,29 +263,27 @@ class _Builder:
                 yield [first] + rest
 
     def _best_layout(self, aspects: list[float], W: float, H: float):
-        """Ritorna (area, scala, righe) per le foto date nell'area W x H,
+        """Ritorna (altezza, righe) per le foto date nell'area W x H,
         dove righe = lista di (indici, altezza_riga). None se non ci stanno."""
         k = len(aspects)
         best = None
         for comp in self._compositions(k, MAX_ROWS):
             rows, i = [], 0
             for n in comp:
-                idx = list(range(i, i + n))
+                rows.append(list(range(i, i + n)))
                 i += n
-                asum = sum(aspects[j] for j in idx)
-                rows.append((idx, (W - (n - 1) * GUTTER) / asum, asum))
-            total_h = sum(h for _, h, _ in rows) + (len(rows) - 1) * GUTTER
-            s = min(1.0, (H - (len(rows) - 1) * GUTTER) / (total_h - (len(rows) - 1) * GUTTER))
-            if s <= 0:
+            nr = len(rows)
+            h = min(
+                MAX_PHOTO_H_PAGE,
+                (H - (nr - 1) * GUTTER) / nr,
+                *((W - (len(idx) - 1) * GUTTER) / sum(aspects[j] for j in idx)
+                  for idx in rows),
+            )
+            if h < MIN_PHOTO_H:
                 continue
-            hs = [h * s for _, h, _ in rows]
-            if min(hs) < MIN_PHOTO_H or max(hs) > MAX_PHOTO_H_PAGE:
-                continue
-            area = sum(h * h * a for h, (_, _, a) in zip(hs, rows))
-            # leggera preferenza per righe di altezza simile
-            area *= 1 - 0.15 * (max(hs) - min(hs)) / max(hs)
-            if best is None or area > best[0]:
-                best = (area, [(idx, h) for (idx, _, _), h in zip(rows, hs)])
+            # a parità di altezza preferisce meno righe
+            if best is None or h > best[0] + 1e-6:
+                best = (h, [(idx, h) for idx in rows])
         return best
 
     def layout_photos(self, photos: list[tuple]):
