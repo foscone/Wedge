@@ -358,6 +358,8 @@ def build_pdf(
     plan_full_page: bool = False,
     plan_no_chrome: bool = False,
     image_quality: str = DEFAULT_IMAGE_QUALITY,
+    plans_first: bool = False,
+    continuous_numbering: bool = False,
 ) -> bytes:
     """`groups`: lista ordinata di dict con:
         - "plan_path": Path | None  (immagine della planimetria, se presente)
@@ -369,16 +371,51 @@ def build_pdf(
         nelle pagine successive).
     `plan_no_chrome`: niente intestazione/piè nelle pagine con la planimetria.
     `image_quality`: chiave di IMAGE_QUALITY (ridimensionamento + JPEG delle foto).
+    `plans_first`: prima tutte le planimetrie (una per pagina, a pagina intera),
+        poi tutte le foto di seguito; la numerazione è sempre continua.
+    `continuous_numbering`: numerazione delle foto continua tra i gruppi invece
+        di ricominciare da 1 a ogni planimetria.
     """
     pg = PAGE_SIZES.get(page_size, A4)
     pg = landscape(pg) if orientation == "landscape" else portrait(pg)
     b = _Builder(pg, header_text, footer_text)
 
+    if plans_first:
+        continuous_numbering = True
+    num = 0
+    for group in groups:
+        if not continuous_numbering:
+            num = 0
+        for m in group["medias"]:
+            num += 1
+            m["_num"] = num
+
+    def group_photos(group):
+        photos = []
+        for m in group["medias"]:
+            img = _load_image(m.get("embed_path"), image_quality) if m.get("embed_path") else None
+            if img is not None:
+                photos.append((img, m["_num"]))
+        return photos
+
+    if plans_first:
+        # tutte le planimetrie, una per pagina
+        for group in groups:
+            plan_path = group.get("plan_path")
+            plan_img, ow, oh = _load_plan(plan_path) if plan_path else (None, 0, 0)
+            if plan_img is None:
+                continue
+            b.new_page(chrome=not plan_no_chrome)
+            b.draw_plan(plan_img, ow, oh, group["medias"], full_page=True)
+        # poi tutte le foto, di seguito, a partire da una nuova pagina
+        photos = [ph for group in groups for ph in group_photos(group)]
+        if photos:
+            b.new_page()
+            b.layout_photos(photos)
+        return b.output()
+
     for group in groups:
         medias = group["medias"]
-        for i, m in enumerate(medias):
-            m["_num"] = i + 1
-
         plan_path = group.get("plan_path")
         plan_img, ow, oh = _load_plan(plan_path) if plan_path else (None, 0, 0)
         has_plan = plan_img is not None
@@ -398,11 +435,6 @@ def build_pdf(
             b.c.drawString(b.content_x0, b.y - 12, label)
             b.y -= 0.9 * cm
 
-        photos = []
-        for m in medias:
-            img = _load_image(m.get("embed_path"), image_quality) if m.get("embed_path") else None
-            if img is not None:
-                photos.append((img, m["_num"]))
-        b.layout_photos(photos)
+        b.layout_photos(group_photos(group))
 
     return b.output()

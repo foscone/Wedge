@@ -805,6 +805,9 @@ def export_pdf(slug: str, request: Request, payload: dict = Body(...)):
     image_quality = payload.get("image_quality", DEFAULT_IMAGE_QUALITY)
     if image_quality not in IMAGE_QUALITY:
         image_quality = DEFAULT_IMAGE_QUALITY
+    plans_first = payload.get("layout") == "plans_first"
+    # con le planimetrie tutte in testa la numerazione è sempre continua
+    continuous_numbering = plans_first or bool(payload.get("continuous_numbering"))
     # ordine personalizzato delle foto (numerazione nel PDF), ricordato per progetto
     photo_order = [n for n in (payload.get("photo_order") or names) if isinstance(n, str)][:20000]
 
@@ -817,6 +820,8 @@ def export_pdf(slug: str, request: Request, payload: dict = Body(...)):
         "plan_full_page": plan_full_page,
         "plan_no_chrome": plan_no_chrome,
         "image_quality": image_quality,
+        "layout": "plans_first" if plans_first else "interleaved",
+        "continuous_numbering": bool(payload.get("continuous_numbering")),
         "photo_order": photo_order,
     }
     with db() as c:
@@ -888,6 +893,8 @@ def export_pdf(slug: str, request: Request, payload: dict = Body(...)):
         plan_full_page=plan_full_page,
         plan_no_chrome=plan_no_chrome,
         image_quality=image_quality,
+        plans_first=plans_first,
+        continuous_numbering=continuous_numbering,
     )
     filename = f"{project['slug']}-stampa.pdf"
     return Response(

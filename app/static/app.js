@@ -946,14 +946,47 @@ $("btnExportPdf").onclick = () => {
   const savedQ = ps.image_quality || ls("wedge_pdf_imgq") || "medium";
   const qRadio = document.querySelector(`input[name="pdfImgQ"][value="${savedQ}"]`);
   if (qRadio) qRadio.checked = true;
+  const savedLayout = ps.layout || ls("wedge_pdf_layout") || "interleaved";
+  const lRadio = document.querySelector(`input[name="pdfLayout"][value="${savedLayout}"]`);
+  if (lRadio) lRadio.checked = true;
+  pdfContinuousChoice = ps.continuous_numbering ?? (ls("wedge_pdf_contnum") === "1");
+  syncPdfLayoutOptions();
   pdfGroups = buildPdfGroups(true);
   renderPdfOrder();
   $("pdfModal").classList.remove("hidden");
 };
 
+// ---- disposizione pagine e numerazione ----
+// Con "prima tutte le planimetrie" la numerazione è obbligatoriamente continua
+// (casella spuntata e bloccata) e la planimetria è sempre a pagina intera;
+// la scelta dell'utente sulla numerazione viene ricordata per l'altra modalità.
+let pdfContinuousChoice = false;
+function pdfLayout() {
+  return document.querySelector('input[name="pdfLayout"]:checked')?.value || "interleaved";
+}
+function pdfContinuous() {
+  return pdfLayout() === "plans_first" || $("pdfContinuousNum").checked;
+}
+function syncPdfLayoutOptions() {
+  const pf = pdfLayout() === "plans_first";
+  const cb = $("pdfContinuousNum");
+  cb.checked = pf ? true : pdfContinuousChoice;
+  cb.disabled = pf;
+  $("pdfPlanFull").disabled = pf;
+  $("pdfPlanFull").closest("label").title = pf ? "Con le planimetrie in testa sono sempre a pagina intera" : "";
+}
+document.querySelectorAll('input[name="pdfLayout"]').forEach(r => r.onchange = () => {
+  syncPdfLayoutOptions();
+  renderPdfOrder();
+});
+$("pdfContinuousNum").onchange = () => {
+  if (pdfLayout() !== "plans_first") pdfContinuousChoice = $("pdfContinuousNum").checked;
+  renderPdfOrder();
+};
+
 // ---- ordine/numerazione delle foto nel PDF ----
 // Le foto sono raggruppate per planimetria esattamente come nel backend
-// (ogni gruppo ha la sua numerazione da 1); l'utente può riordinare le foto
+// (numerazione da 1 per gruppo, oppure continua); l'utente può riordinare le foto
 // dentro ogni gruppo (trascinandole o con le frecce) e l'ordine dei gruppi.
 // L'ordine viene ricordato per progetto in pdf_settings.photo_order.
 let pdfGroups = [];   // [{ key: nome planimetria | null, names: [...] }]
@@ -1003,7 +1036,11 @@ function movePdfItem(g, from, to) {
 function renderPdfOrder() {
   const box = $("pdfOrder");
   box.innerHTML = "";
+  const continuous = pdfContinuous();
+  let offset = 0;  // numero di partenza del gruppo (numerazione continua)
   pdfGroups.forEach((g, gi) => {
+    const base = continuous ? offset : 0;
+    offset += g.names.length;
     const gdiv = document.createElement("div");
     gdiv.className = "pdf-order-group";
     const title = document.createElement("div");
@@ -1036,7 +1073,7 @@ function renderPdfOrder() {
       it.title = name;
       it.innerHTML = `
         <img src="${API_BASE}/thumb/${encPath(name)}" alt="">
-        <span class="num">${i + 1}</span>
+        <span class="num">${base + i + 1}</span>
         <div class="pdf-order-row">
           <button type="button" class="mv" data-d="-1" title="Sposta prima">◀</button>
           <span class="fname"></span>
@@ -1100,7 +1137,11 @@ $("pdfGenerate").onclick = async () => {
   const plan_full_page = $("pdfPlanFull").checked;
   const plan_no_chrome = $("pdfPlanNoChrome").checked;
   const image_quality = document.querySelector('input[name="pdfImgQ"]:checked')?.value || "medium";
+  const layout = pdfLayout();
+  const continuous_numbering = pdfContinuousChoice;
   localStorage.setItem("wedge_pdf_imgq", image_quality);
+  localStorage.setItem("wedge_pdf_layout", layout);
+  localStorage.setItem("wedge_pdf_contnum", continuous_numbering ? "1" : "0");
   localStorage.setItem("wedge_pdf_header", header_text);
   localStorage.setItem("wedge_pdf_footer", footer_text);
   localStorage.setItem("wedge_pdf_size", page_size);
@@ -1110,7 +1151,7 @@ $("pdfGenerate").onclick = async () => {
   // ordine scelto nel dialogo: gruppi (planimetrie) e foto dentro ogni gruppo
   const ordered = pdfOrderedNames();
   const photo_order = mergedPdfOrder();
-  state.pdf_settings = { header_text, footer_text, page_size, orientation, plan_full_page, plan_no_chrome, image_quality, photo_order };
+  state.pdf_settings = { header_text, footer_text, page_size, orientation, plan_full_page, plan_no_chrome, image_quality, layout, continuous_numbering, photo_order };
   const btn = $("pdfGenerate");
   btn.disabled = true;
   $("pdfCancel").disabled = true;
@@ -1119,7 +1160,7 @@ $("pdfGenerate").onclick = async () => {
     const r = await api("/export_pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ media_names: ordered, photo_order, page_size, orientation, header_text, footer_text, plan_full_page, plan_no_chrome, image_quality }),
+      body: JSON.stringify({ media_names: ordered, photo_order, page_size, orientation, header_text, footer_text, plan_full_page, plan_no_chrome, image_quality, layout, continuous_numbering }),
     });
     if (!r.ok) { alert("Errore durante la generazione del PDF."); return; }
     const blob = await r.blob();

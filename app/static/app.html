@@ -147,6 +147,14 @@
       <textarea id="pdfFooter" rows="2" placeholder="Es. Tel. … · email … · P.IVA …"></textarea>
     </div>
     <div class="pdf-field">
+      <label>Disposizione delle pagine</label>
+      <div class="pdf-radios">
+        <label title="Ogni planimetria è seguita dalle sue foto"><input type="radio" name="pdfLayout" value="interleaved" checked> Planimetria seguita dalle sue foto</label>
+        <label title="Tutte le planimetrie in testa, poi tutte le foto con numerazione continua"><input type="radio" name="pdfLayout" value="plans_first"> Prima tutte le planimetrie, poi tutte le foto</label>
+      </div>
+      <label class="pdf-check-line"><input type="checkbox" id="pdfContinuousNum"> Numerazione delle foto continua (non ricomincia da 1 a ogni planimetria)</label>
+    </div>
+    <div class="pdf-field">
       <label class="pdf-check-line"><input type="checkbox" id="pdfPlanFull"> Planimetria a pagina intera (le foto vanno nelle pagine successive)</label>
       <label class="pdf-check-line"><input type="checkbox" id="pdfPlanNoChrome"> Niente intestazione/piè nelle pagine con la planimetria</label>
     </div>
