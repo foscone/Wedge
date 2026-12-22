@@ -60,7 +60,9 @@ LINE_H = 12
 def _load_image(path: Path, quality: str = DEFAULT_IMAGE_QUALITY) -> Optional[ImageReader]:
     """Carica una foto, la ridimensiona secondo `quality` e la ricomprime in
     JPEG: l'ImageReader risultante viene incorporato nel PDF così com'è
-    (DCT), senza la ricodifica lossless che renderebbe il PDF enorme."""
+    (DCT), senza la ricodifica lossless che renderebbe il PDF enorme.
+    Il JPEG ricompresso è privo di metadati (EXIF/GPS, XMP, IPTC, commenti,
+    profilo ICC, miniature): nel PDF resta solo ciò che si vede."""
     max_px, jpeg_q = IMAGE_QUALITY.get(quality, IMAGE_QUALITY[DEFAULT_IMAGE_QUALITY])
     try:
         im = Image.open(path)
@@ -70,12 +72,23 @@ def _load_image(path: Path, quality: str = DEFAULT_IMAGE_QUALITY) -> Optional[Im
         im = im.convert("RGB")
         if max_px and max(im.size) > max_px:
             im.thumbnail((max_px, max_px), Image.LANCZOS)
+        _strip_metadata(im)
         buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=jpeg_q, optimize=True)
+        im.save(buf, "JPEG", quality=jpeg_q, optimize=True, exif=b"")
         buf.seek(0)
         return ImageReader(buf)
     except Exception:
         return None
+
+
+def _strip_metadata(im: Image.Image) -> None:
+    """Svuota i metadati che Pillow riscriverebbe al salvataggio (in
+    particolare il commento JPEG, che viene copiato da `im.info`)."""
+    im.info.clear()
+    try:
+        im.getexif().clear()
+    except Exception:
+        pass
 
 
 def _load_plan(path: Path):
@@ -89,6 +102,7 @@ def _load_plan(path: Path):
         if max(im.size) > MAX_IMG_PX:
             im = im.copy()
             im.thumbnail((MAX_IMG_PX, MAX_IMG_PX))
+        _strip_metadata(im)
         return im, ow, oh
     except Exception:
         return None, 0, 0
@@ -101,6 +115,12 @@ class _Builder:
         self.footer_lines = [l for l in (footer_text or "").splitlines() if l.strip()]
         self.buf = io.BytesIO()
         self.c = pdfcanvas.Canvas(self.buf, pagesize=page_size)
+        # metadati del documento: solo l'indicazione del generatore
+        self.c.setCreator("Wedge")
+        self.c.setProducer("Wedge")
+        self.c.setAuthor("")
+        self.c.setTitle("")
+        self.c.setSubject("")
 
         nh, nf = len(self.header_lines), len(self.footer_lines)
         # blocco intestazione: testo (vicino al bordo) + riga separatrice sotto
@@ -345,7 +365,19 @@ class _Builder:
         if self._started:
             self.c.showPage()
         self.c.save()
-        return self.buf.getvalue()
+        return _rebrand(self.buf.getvalue())
+
+
+def _rebrand(pdf: bytes) -> bytes:
+    """Sostituisce i commenti "ReportLab Generated PDF document" che
+    reportlab scrive nell'intestazione e in coda al file con "Wedge". Il
+    testo sostitutivo ha la stessa lunghezza (riempito di spazi), così gli
+    offset della tabella xref restano validi."""
+    for old in (b"ReportLab Generated PDF document http://www.reportlab.com",
+                b"ReportLab generated PDF document -- digest (http://www.reportlab.com)"):
+        new = b"Wedge".ljust(len(old))
+        pdf = pdf.replace(old, new, 1)
+    return pdf
 
 
 def build_pdf(
