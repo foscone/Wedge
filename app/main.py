@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import ExifTags, Image, ImageOps
 
 from .pdf_export import DEFAULT_IMAGE_QUALITY, IMAGE_QUALITY, build_pdf
+from .sidecar import applica_sidecar
 from .auth import (
     clear_session,
     effective_level,
@@ -295,7 +296,8 @@ def sync_media(project: sqlite3.Row) -> set[str]:
                 "SELECT name, taken_at FROM media WHERE project_id=?", (project["id"],)
             )
         }
-        for f in files - set(existing):
+        nuove = files - set(existing)
+        for f in nuove:
             ts = extract_taken_at(photos_dir / f)
             c.execute(
                 "INSERT INTO media(project_id, name, kind, status, taken_at) VALUES(?, ?, ?, 'unplaced', ?)",
@@ -314,6 +316,13 @@ def sync_media(project: sqlite3.Row) -> set[str]:
                         (ts, project["id"], f),
                     )
         c.commit()
+        # Posizioni da wedge.json (CantiereBoard / app per telefono): solo per
+        # le foto ancora da posizionare. Un errore qui non deve fermare /state.
+        try:
+            piante = list_dir(Path(project["plans_path"]), PLAN_EXT)
+            applica_sidecar(c, project, piante, nuove_foto=bool(nuove))
+        except Exception as e:  # noqa: BLE001
+            print(f"[wedge.json] sincronizzazione saltata: {e}")
     return files
 
 

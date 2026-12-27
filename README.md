@@ -103,6 +103,17 @@ Aggiungere nuovi file nella cartella di un progetto li riporta automaticamente
 in stato `unplaced` (vengono rilevati al refresh del progetto, da pulsante o
 ricaricando la pagina).
 
+### Posizioni da `wedge.json` (CantiereBoard)
+Se nella cartella delle foto (o in una sua sottocartella) c'è un file
+`wedge.json`, Wedge lo legge a ogni aggiornamento e posiziona da solo le foto
+ancora **da posizionare** che vi sono descritte. Lo producono l'esportazione
+"per Wedge" di CantiereBoard (uno ZIP con `plans/` e `photos/` da scompattare
+nella cartella del progetto) e l'app per telefono CantiereBoard Foto.
+- Le foto già posizionate o saltate a mano non vengono toccate.
+- Ogni foto si applica una volta sola: dopo un reset resta da posizionare.
+- Il file si legge e basta, come le foto: le cartelle restano `:ro`.
+- Formato e conversione delle coordinate: `app/sidecar.py`.
+
 ### Manutenzione
 
 Il `Makefile` espone alcuni comandi utili:
@@ -230,6 +241,17 @@ location /wedge/ {
 Adding new files to a project's folder automatically marks them as `unplaced`
 (they are detected on project refresh, either via the button or by reloading
 the page).
+
+### Positions from `wedge.json` (CantiereBoard)
+If the photos folder (or a subfolder) holds a `wedge.json` file, Wedge reads
+it on every refresh and places the still **unplaced** photos it describes.
+It is produced by CantiereBoard's "for Wedge" export (a ZIP with `plans/` and
+`photos/` to unpack into the project folder) and by the CantiereBoard Foto
+phone app.
+- Photos already placed or skipped by hand are left alone.
+- Each photo is applied once: after a reset it stays unplaced.
+- The file is only read, like the photos: folders stay `:ro`.
+- Format and coordinate conversion: `app/sidecar.py`.
 
 ### Maintenance
 
